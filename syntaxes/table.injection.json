@@ -1,0 +1,16 @@
+{
+  "scopeName": "markdown.parallax.table",
+  "injectionSelector": "L:markup.table.markdown",
+  "patterns": [
+    {
+      "comment": "The |---| line, which is made thin.",
+      "match": "(?:^|\\G)[ \\t]*\\|[ \\t]*:?-+:?[ \\t]*(?:\\|[ \\t]*:?-+:?[ \\t]*)*\\|?[ \\t]*$",
+      "name": "meta.table.delimiter.parallax"
+    },
+    {
+      "comment": "Gives all other lines of a table a little more height.",
+      "match": "\\|",
+      "name": "punctuation.definition.table.markdown meta.table.pipe.parallax"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "Show a word as a badge": "単語をバッジ表示",
+  "Word to highlight": "目立たせる単語",
+  "Custom color…": "色を指定…",
+  "Remove this badge": "このバッジを削除",
+  "Badge color for \"{0}\"": "「{0}」のバッジの色",
+  "Enter a color such as #ff8800": "#ff8800 のような形式で入力してください",
+  "Toggle task": "タスクの完了を切り替え",
+  "Parallax: not a valid regular expression: {0}": "Parallax: 正規表現として正しくありません: {0}"
+}
