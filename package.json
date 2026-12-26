@@ -1,0 +1,365 @@
+{
+  "name": "parallax-markdown",
+  "displayName": "Parallax Markdown",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "euphmat",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1f2140",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/euphmat/Parallax.git"
+  },
+  "bugs": {
+    "url": "https://github.com/euphmat/Parallax/issues"
+  },
+  "homepage": "https://github.com/euphmat/Parallax#readme",
+  "keywords": [
+    "markdown",
+    "obsidian",
+    "live preview",
+    "table",
+    "badge",
+    "wysiwyg",
+    "inline"
+  ],
+  "categories": [
+    "Visualization",
+    "Formatters",
+    "Other"
+  ],
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "%untrusted%",
+      "restrictedConfigurations": [
+        "parallax.badges.patterns"
+      ]
+    }
+  },
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onLanguage:prompt",
+    "onLanguage:instructions",
+    "onLanguage:chatagent",
+    "onLanguage:skill"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "parallax.toggle",
+        "title": "%command.toggle%",
+        "category": "Parallax",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "parallax.addBadge",
+        "title": "%command.addBadge%",
+        "category": "Parallax"
+      },
+      {
+        "command": "parallax.toggleTask",
+        "title": "%command.toggleTask%",
+        "category": "Parallax"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "parallax.toggleTask",
+          "when": "editorLangId in parallax.languages && !editorReadonly"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "parallax.addBadge",
+          "when": "editorLangId in parallax.languages && editorHasSelection",
+          "group": "9_parallax"
+        }
+      ]
+    },
+    "grammars": [
+      {
+        "path": "./syntaxes/table.injection.json",
+        "scopeName": "markdown.parallax.table",
+        "injectTo": [
+          "text.html.markdown",
+          "text.html.markdown.prompt"
+        ]
+      },
+      {
+        "path": "./syntaxes/delimiter.injection.json",
+        "scopeName": "markdown.parallax.delimiter",
+        "injectTo": [
+          "text.html.markdown",
+          "text.html.markdown.prompt"
+        ]
+      }
+    ],
+    "configurationDefaults": {
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "name": "Parallax: heading 1",
+            "scope": "heading.1.markdown",
+            "settings": {
+              "lineHeight": 1.7
+            }
+          },
+          {
+            "name": "Parallax: heading 2",
+            "scope": "heading.2.markdown",
+            "settings": {
+              "lineHeight": 1.55
+            }
+          },
+          {
+            "name": "Parallax: heading 3",
+            "scope": "heading.3.markdown",
+            "settings": {
+              "lineHeight": 1.4
+            }
+          },
+          {
+            "name": "Parallax: heading 4",
+            "scope": "heading.4.markdown",
+            "settings": {
+              "lineHeight": 1.3
+            }
+          },
+          {
+            "name": "Parallax: heading 5",
+            "scope": "heading.5.markdown",
+            "settings": {
+              "lineHeight": 1.2
+            }
+          },
+          {
+            "name": "Parallax: heading 6",
+            "scope": "heading.6.markdown",
+            "settings": {
+              "lineHeight": 1.1
+            }
+          },
+          {
+            "name": "Parallax: table row",
+            "scope": "meta.table.pipe.parallax",
+            "settings": {
+              "lineHeight": 1.25
+            }
+          },
+          {
+            "name": "Parallax: table delimiter",
+            "scope": "meta.table.delimiter.parallax",
+            "settings": {
+              "fontSize": 0.4,
+              "lineHeight": 0.4
+            }
+          }
+        ]
+      },
+      "[markdown][prompt][instructions][chatagent][skill]": {
+        "editor.inlayHints.maximumLength": 0
+      }
+    },
+    "configuration": [
+      {
+        "title": "%config.general%",
+        "order": 1,
+        "properties": {
+          "parallax.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.enabled%",
+            "order": 1
+          },
+          "parallax.reveal": {
+            "type": "string",
+            "enum": [
+              "element",
+              "line"
+            ],
+            "default": "element",
+            "description": "%config.reveal%",
+            "enumDescriptions": [
+              "%config.reveal.element%",
+              "%config.reveal.line%"
+            ],
+            "order": 2
+          },
+          "parallax.languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "default": [
+              "markdown",
+              "prompt",
+              "instructions",
+              "chatagent",
+              "skill"
+            ],
+            "description": "%config.languages%",
+            "order": 3
+          }
+        }
+      },
+      {
+        "title": "%config.badges%",
+        "order": 2,
+        "properties": {
+          "parallax.badges.words": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "default": "blue"
+            },
+            "default": {},
+            "markdownDescription": "%config.badges.words%",
+            "order": 4
+          },
+          "parallax.badges.patterns": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "default": "purple"
+            },
+            "default": {},
+            "markdownDescription": "%config.badges.patterns%",
+            "order": 5
+          },
+          "parallax.badges.style": {
+            "type": "string",
+            "enum": [
+              "soft",
+              "solid",
+              "outline"
+            ],
+            "default": "soft",
+            "description": "%config.badges.style%",
+            "enumDescriptions": [
+              "%config.badges.style.soft%",
+              "%config.badges.style.solid%",
+              "%config.badges.style.outline%"
+            ],
+            "order": 6
+          },
+          "parallax.badges.caseSensitive": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.badges.caseSensitive%",
+            "order": 7
+          }
+        }
+      },
+      {
+        "title": "%config.render%",
+        "order": 3,
+        "properties": {
+          "parallax.render.headings": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.headings%",
+            "order": 1
+          },
+          "parallax.render.tables": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.tables%",
+            "order": 2
+          },
+          "parallax.render.codeBlocks": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.codeBlocks%",
+            "order": 3
+          },
+          "parallax.render.emphasis": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.emphasis%",
+            "order": 4
+          },
+          "parallax.render.links": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.links%",
+            "order": 5
+          },
+          "parallax.render.lists": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.lists%",
+            "order": 6
+          },
+          "parallax.render.quotes": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.quotes%",
+            "order": 7
+          },
+          "parallax.render.horizontalRules": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.horizontalRules%",
+            "order": 8
+          },
+          "parallax.render.frontMatter": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "description": "%config.render.frontMatter%",
+            "order": 9
+          },
+          "parallax.tables.maxWidth": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "%config.tables.maxWidth%"
+          }
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc -p .",
+    "test": "vitest run --dir test",
+    "vscode:prepublish": "npm run check && npm run build",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@lezer/common": "^1.5.7",
+    "@lezer/markdown": "^1.8.3",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.110.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

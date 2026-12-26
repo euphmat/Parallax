@@ -1,0 +1,30 @@
+# Publishes the version in package.json to the Visual Studio Marketplace, unless it is there already.
+#
+# There is no secret to store: the Marketplace trusts this workflow by way of a policy, see
+# https://code.visualstudio.com/api/working-with-extensions/publishing-extension
+name: Publish
+
+on:
+  push:
+    branches: [dev]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: publish
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npx vsce publish --oidc --no-dependencies --skip-duplicate
