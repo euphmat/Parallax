@@ -180,50 +180,68 @@ export function frontier(lens: readonly Len[]): Len[] {
   return result.length > 0 ? result : [ZERO];
 }
 
+type Group = readonly Len[];
+
 /** A sum of plain lengths and `max()` groups, written out as a CSS expression. */
 export class Expr {
-  static readonly zero = new Expr(ZERO, []);
+  static readonly zero = new Expr(ZERO, [], []);
 
   private constructor(
     private readonly base: Len,
-    private readonly groups: readonly (readonly Len[])[],
+    private readonly added: readonly Group[],
+    private readonly subtracted: readonly Group[],
   ) {}
 
   static of(l: Len): Expr {
-    return new Expr(l, []);
+    return new Expr(l, [], []);
   }
 
   static max(lens: readonly Len[]): Expr {
     const candidates = frontier(lens);
-    return candidates.length === 1 ? new Expr(candidates[0], []) : new Expr(ZERO, [candidates]);
+    return candidates.length === 1 ? Expr.of(candidates[0]) : new Expr(ZERO, [candidates], []);
   }
 
   plus(other: Expr | Len): Expr {
     return other instanceof Expr
-      ? new Expr(add(this.base, other.base), [...this.groups, ...other.groups])
-      : new Expr(add(this.base, other), this.groups);
+      ? Expr.reduced(add(this.base, other.base), [...this.added, ...other.added], [...this.subtracted, ...other.subtracted])
+      : new Expr(add(this.base, other), this.added, this.subtracted);
   }
 
-  minus(l: Len): Expr {
-    return new Expr(sub(this.base, l), this.groups);
+  minus(other: Expr | Len): Expr {
+    return other instanceof Expr
+      ? Expr.reduced(sub(this.base, other.base), [...this.added, ...other.subtracted], [...this.subtracted, ...other.added])
+      : new Expr(sub(this.base, other), this.added, this.subtracted);
+  }
+
+  /** Drops groups that cancel each other out, as when comparing two positions in the same table. */
+  private static reduced(base: Len, added: readonly Group[], subtracted: readonly Group[]): Expr {
+    const rest = [...subtracted];
+    const kept = added.filter((group) => {
+      const index = rest.indexOf(group);
+      if (index !== -1) {
+        rest.splice(index, 1);
+      }
+      return index === -1;
+    });
+    return new Expr(base, kept, rest);
   }
 
   half(): Expr {
     const halve = (l: Len): Len => ({ ch: l.ch / 2, em: l.em / 2, n: l.n / 2 });
-    return new Expr(
-      halve(this.base),
-      this.groups.map((g) => g.map(halve)),
-    );
+    const halveAll = (groups: readonly Group[]) => groups.map((g) => g.map(halve));
+    return new Expr(halve(this.base), halveAll(this.added), halveAll(this.subtracted));
   }
 
   css(m: FontMetrics): string {
-    const groups = this.groups.map((g) => `max(${g.map((l) => css(l, m)).join(', ')})`);
+    const max = (g: Group) => `max(${g.map((l) => css(l, m)).join(', ')})`;
     const base = css(this.base, m);
-    return groups.length === 0 ? base : base === '0px' ? groups.join(' + ') : `${groups.join(' + ')} + ${base}`;
+    const terms = [...this.added.map(max), ...(base === '0px' && this.added.length > 0 ? [] : [base])];
+    return [terms.join(' + '), ...this.subtracted.map(max)].join(' - ');
   }
 
   cells(m: FontMetrics): number {
-    return this.groups.reduce((sum, g) => sum + Math.max(...g.map((l) => cells(l, m))), cells(this.base, m));
+    const total = (groups: readonly Group[]) => groups.reduce((sum, g) => sum + Math.max(...g.map((l) => cells(l, m))), 0);
+    return cells(this.base, m) + total(this.added) - total(this.subtracted);
   }
 }
 

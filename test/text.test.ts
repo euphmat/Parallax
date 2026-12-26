@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { breakLines, clampLines, toGlyphs, type Glyph } from '../src/text/fitting';
+import { fillersFor, TOLERANCE, visualStarts } from '../src/text/filler';
 import { cells, css, Expr, glyphKind, graphemes, guessRatio, len, measure } from '../src/text/metrics';
-import { ANCHOR, spacerFor } from '../src/text/spacer';
-import { wrapOffsets } from '../src/text/wrapping';
+import { wrapOffsets, wrapWidth } from '../src/text/wrapping';
 import { METRICS, WRAP } from './helpers';
 
 const lines = (text: string, columns: number) => {
@@ -44,6 +43,14 @@ describe('measuring', () => {
     expect(Expr.max([len(5), len(1, 2.5)]).cells(METRICS)).toBe(6);
   });
 
+  it('compares positions that share a column of unknown width', () => {
+    const column = Expr.max([len(5), len(1, 2)]);
+    expect(column.plus(len(4)).minus(column.plus(len(1))).css(METRICS)).toBe('3ch');
+    expect(column.minus(len(1)).css(METRICS)).toBe('max(5ch, 1ch + 2em) + -1ch');
+    expect(Expr.of(len(9)).minus(column).css(METRICS)).toBe('9ch - max(5ch, 1ch + 2em)');
+    expect(Expr.of(len(9)).minus(column).cells(METRICS)).toBe(4);
+  });
+
   it('knows the proportions of common fonts', () => {
     expect(guessRatio("'HackGen Console NF', monospace")).toBe(0.5);
     expect(guessRatio('Something Else')).toBe(0.6);
@@ -72,47 +79,55 @@ describe('wrapping like the editor', () => {
   });
 });
 
-describe('blanks that make a line higher', () => {
-  const text = '|名前|`string`|';
-  const height = (added: string, columns: number) => wrapOffsets(text + added, columns, WRAP).length + 1;
+describe('fillers', () => {
+  const text = '|名前|`string`|姓と名を半角スペースでつなげて表示する|some words, too|';
+  const columns = 40;
 
-  it.each([2, 3, 5])('give a height of %i lines', (wanted) => {
-    const spacer = spacerFor(text, wanted, 40, WRAP);
-    expect(spacer.startsWith(ANCHOR)).toBe(true);
-    // Also if the width of the editor is not known exactly.
-    expect([38, 40, 42].map((columns) => height(spacer, columns))).toEqual([wanted, wanted, wanted]);
+  it.each([
+    ['between ideographs', [19, 27]],
+    ['between words', [19, 32, 45]],
+    ['in the middle of a word', [10, 25, 41]],
+    ['behind a pipe', [13, 26, 36]],
+    ['in front of a pipe', [12, 25, 35]],
+  ])('break a line %s', (_, starts) => {
+    const fillers = fillersFor(text, starts, columns, WRAP);
+    for (let actual = columns - TOLERANCE; actual <= columns + TOLERANCE; actual++) {
+      expect(visualStarts(text, fillers, actual, WRAP), `${actual} columns`).toEqual(starts);
+    }
   });
 
-  it('are not needed if the line is high enough', () => {
-    expect(spacerFor(text, 1, 40, WRAP)).toBe('');
-    expect(spacerFor(text, 3, Infinity, WRAP)).toBe('');
-  });
-});
-
-describe('breaking the text of a cell', () => {
-  const broken = (text: string, width: number, pad?: number) => {
-    const result = breakLines(toGlyphs([{ text, style: 0, pad }], METRICS), width, METRICS);
-    return result.map(textOf);
-  };
-  const textOf = (line: readonly Glyph<number>[]) => line.map((g) => g.text).join('');
-
-  it('breaks at blanks and drops them', () => {
-    expect(broken('one two three', 8)).toEqual(['one two', 'three']);
+  it('start with the character that follows, for the sake of block cursors', () => {
+    const [first, second] = fillersFor(text, [19], columns, WRAP);
+    expect([first.at, first.text[0]]).toEqual([1, '名']);
+    expect([second.at, second.text[0]]).toEqual([19, text[19]]);
   });
 
-  it('follows the Japanese rules for line starts and ends', () => {
-    expect(broken('あいう、えお', 6)).toEqual(['あい', 'う、え', 'お']);
-    expect(broken('あい「うえ」', 6)).toEqual(['あい', '「う', 'え」']);
+  it('leave room for a few characters where lines are short', () => {
+    const starts = [13, 22, 30];
+    const fillers = fillersFor(text, starts, 60, WRAP);
+    for (const at of [5, 16, 25]) {
+      const typed = `${text.slice(0, at)}文字${text.slice(at)}`;
+      const move = (offset: number) => (offset >= at ? offset + 2 : offset);
+      const moved = fillers.map((f) => ({ ...f, at: move(f.at) }));
+      expect(visualStarts(typed, moved, 60, WRAP), `typed at ${at}`).toEqual(starts.map(move));
+    }
   });
 
-  it('breaks where the source says so', () => {
-    expect(broken('a\nb', 8)).toEqual(['a', 'b']);
+  it('are not needed if the line is not to be broken', () => {
+    expect(fillersFor(text, [], columns, WRAP)).toEqual([]);
   });
 
-  it('marks the cut when there are too many lines', () => {
-    const all = breakLines(toGlyphs([{ text: 'あいうえおかきく', style: 0 }], METRICS), 6, METRICS);
-    const { lines: kept, clipped } = clampLines(all, 2, 6, METRICS, 1);
-    expect(clipped).toBe(true);
-    expect(kept.map(textOf)).toEqual(['あいう', 'えお…']);
+  it('take the indentation of further lines into account', () => {
+    const indented = `    ${text}`;
+    const fillers = fillersFor(indented, [23, 34], columns, WRAP);
+    expect(visualStarts(indented, fillers, columns, WRAP)).toEqual([23, 34]);
+    // The editor sees them as well when it determines the indentation.
+    expect(fillers[0].at).toBe(5);
+  });
+
+  it('are measured like the editor does', () => {
+    expect(wrapWidth('a表→', WRAP)).toBe(4);
+    expect(wrapWidth('✅', WRAP)).toBe(1);
+    expect(wrapWidth('😀', WRAP)).toBe(2);
   });
 });

@@ -17,23 +17,23 @@ export const MARK_BACKGROUND = tint('#ffd033', 42);
 /** Horizontal padding of code pills and badges, in em. */
 export const PILL_PAD = 0.35;
 
-export const HEADING_SCALES = [1.6, 1.4, 1.25, 1.15, 1.05, 1] as const;
+/** The space taken by an icon of the editor's icon font. */
+export const ICON_EM = 1.35;
 
 export interface Callout {
-  readonly label: string;
   readonly icon: string;
   readonly color: string;
 }
 
-const NOTE: Omit<Callout, 'label'> = { icon: '\uea74', color: '#3b82f6' };
-const TIP: Omit<Callout, 'label'> = { icon: '\uea61', color: '#30a46c' };
-const IMPORTANT: Omit<Callout, 'label'> = { icon: '\uea6b', color: '#8e4ec6' };
-const WARNING: Omit<Callout, 'label'> = { icon: '\uea6c', color: '#e2a336' };
-const DANGER: Omit<Callout, 'label'> = { icon: '\uea87', color: '#e5484d' };
-const QUESTION: Omit<Callout, 'label'> = { icon: '\ueb32', color: '#e2a336' };
-const MUTE: Omit<Callout, 'label'> = { icon: '\ueb33', color: '#8b8d98' };
+const NOTE: Callout = { icon: '\uea74', color: '#3b82f6' };
+const TIP: Callout = { icon: '\uea61', color: '#30a46c' };
+const IMPORTANT: Callout = { icon: '\uea6b', color: '#8e4ec6' };
+const WARNING: Callout = { icon: '\uea6c', color: '#e2a336' };
+const DANGER: Callout = { icon: '\uea87', color: '#e5484d' };
+const QUESTION: Callout = { icon: '\ueb32', color: '#e2a336' };
+const MUTE: Callout = { icon: '\ueb33', color: '#8b8d98' };
 
-const CALLOUTS: Record<string, Omit<Callout, 'label'>> = {
+const CALLOUTS: Record<string, Callout> = {
   note: NOTE,
   info: NOTE,
   todo: { icon: '\ueab3', color: '#3b82f6' },
@@ -65,6 +65,5 @@ const CALLOUTS: Record<string, Omit<Callout, 'label'>> = {
 
 export function calloutOf(type: string): Callout {
   const key = type.toLowerCase();
-  const base = Object.hasOwn(CALLOUTS, key) ? CALLOUTS[key] : NOTE;
-  return { ...base, label: key.charAt(0).toUpperCase() + key.slice(1) };
+  return Object.hasOwn(CALLOUTS, key) ? CALLOUTS[key] : NOTE;
 }

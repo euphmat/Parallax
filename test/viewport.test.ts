@@ -3,6 +3,7 @@ import { groupWidths } from '../src/layout';
 import { MarkdownDocument } from '../src/markdown/parser';
 import { ColumnEstimator, observationsFrom, observationsFromStep, type WrapObservation } from '../src/viewport';
 import { wrapOffsets } from '../src/text/wrapping';
+import { type Filler, fillersFor, visualStarts } from '../src/text/filler';
 import { WRAP } from './helpers';
 
 const TEXT =
@@ -46,16 +47,36 @@ describe('observations', () => {
   });
 
   it('come from lines cut by the edge of the window', () => {
-    expect(observationsFrom(doc, range(0, 20, 2, 40)).map((o) => o.offset)).toEqual([20, 40]);
-    expect(observationsFrom(doc, range(0, 0, 1, 5))).toEqual([]);
+    expect(observationsFrom(doc, range(0, 20, 2, 40), () => []).map((o) => o.offset)).toEqual([20, 40]);
+    expect(observationsFrom(doc, range(0, 0, 1, 5), () => [])).toEqual([]);
   });
 
   it('come from scrolling by one line', () => {
-    const step = (to: [number, number], isSpaced = false) =>
-      observationsFromStep(doc, range(0, 20, 1, 5), range(...to, 1, 5), () => isSpaced).filter((o) => o.after !== undefined);
-    expect(step([0, 40])).toEqual([{ text: TEXT, after: 20, offset: 40 }]);
-    expect(step([1, 0])).toEqual([{ text: TEXT, after: 20, offset: undefined }]);
-    expect(step([1, 0], true)).toEqual([]);
+    const step = (to: [number, number], fillers: readonly Filler[] | undefined = []) =>
+      observationsFromStep(doc, range(0, 20, 1, 5), range(...to, 1, 5), () => fillers).filter((o) => o.after !== undefined);
+    expect(step([0, 40])).toEqual([{ text: TEXT, fillers: [], after: 20, offset: 40 }]);
+    expect(step([1, 0])).toEqual([{ text: TEXT, fillers: [], after: 20, offset: undefined }]);
+  });
+
+  it('are not made as long as it is unknown what has been added to a line', () => {
+    const unknown = () => undefined;
+    expect(observationsFrom(doc, range(0, 20, 2, 40), unknown)).toEqual([]);
+    expect(observationsFromStep(doc, range(0, 20, 1, 5), range(0, 40, 1, 5), unknown)).toEqual([]);
+  });
+
+  it('of the rows of a table show that the editor has become wider or narrower', () => {
+    const text = `|a|${'言葉'.repeat(30)}|`;
+    const fillers = fillersFor(text, [22, 42], 60, WRAP);
+    const seen = (columns: number): WrapObservation[] => {
+      const offsets = visualStarts(text, fillers, columns, WRAP);
+      return [...offsets, undefined].map((offset, i) => ({ text, fillers, after: i === 0 ? 0 : offsets[i - 1], offset }));
+    };
+    const estimator = new ColumnEstimator(60);
+    estimator.add(seen(60), WRAP);
+    expect(estimator.columns).toBe(60);
+    for (const columns of [30, 40, 50, 70, 80, 120]) {
+      expect(estimator.accepts(seen(columns), WRAP), String(columns)).toBe(false);
+    }
   });
 });
 
