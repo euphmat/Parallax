@@ -2,7 +2,6 @@
 !dist/extension.js
 !l10n/*.json
 !media/icon.png
-!syntaxes/*.json
 !package.json
 !package.nls*.json
 !README.md

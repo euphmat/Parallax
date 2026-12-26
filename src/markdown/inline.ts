@@ -22,14 +22,14 @@ export interface StyledSpan extends Span {
   readonly style: Style;
 }
 
-/** Syntax that disappears unless the cursor touches the element it belongs to. */
+/** Characters that are only there for the syntax. In tables they disappear unless the cursor is next to them. */
 export interface HiddenSpan extends Span {
   readonly owner: Span;
-  /** Backticks turn into the padding of the code pill instead of vanishing. */
+  /** The ends of a piece of code. In tables, they turn into the padding of its background. */
   readonly pad?: 'start' | 'end';
 }
 
-/** Text shown in place of the source, e.g. an icon in front of an image. */
+/** Text shown in place of the source in tables, e.g. an icon in front of an image. */
 export interface Substitute {
   readonly at: number;
   readonly text: string;
@@ -69,9 +69,9 @@ export const LINE_BREAK = '\n';
 
 /**
  * Records how to display one inline node. Returns whether its children are of interest.
- * `rendered` is set for table cells, which are drawn from scratch and can substitute freely.
+ * `inTable` is set for cells of tables, the only place where source may be hidden.
  */
-export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineMarks, rendered = false): boolean {
+export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineMarks, inTable = false): boolean {
   const { name, from, to } = node;
   const simple = SIMPLE[name];
   if (simple !== undefined) {
@@ -91,8 +91,8 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
       if (first && last && last.from > first.to) {
         const owner = { from, to };
         marks.styles.push({ from: first.to, to: last.from, style: Style.Code });
-        hideFence(marks, first, owner, 'start');
-        hideFence(marks, last, owner, 'end');
+        hideFence(marks, first, owner, 'start', inTable);
+        hideFence(marks, last, owner, 'end', inTable);
       }
       return false;
     }
@@ -108,7 +108,7 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
       return false;
     case 'URL':
       marks.opaque.push({ from, to });
-      if (rendered) {
+      if (!['Link', 'Image'].includes(node.node.parent?.name ?? '')) {
         marks.styles.push({ from, to, style: Style.Link });
       }
       return false;
@@ -133,7 +133,7 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
       return false;
     case 'Entity': {
       const text = ENTITIES[doc.slice(node)];
-      if (rendered && text) {
+      if (inTable && text) {
         marks.hidden.push({ from, to, owner: { from, to } });
         marks.substitutes.push({ at: from, text, style: Style.None, owner: { from, to } });
       }
@@ -141,7 +141,7 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
     }
     case 'HTMLTag':
       marks.opaque.push({ from, to });
-      if (rendered) {
+      if (inTable) {
         marks.hidden.push({ from, to, owner: { from, to } });
         if (/^<br\s*\/?>$/i.test(doc.slice(node))) {
           marks.substitutes.push({ at: from, text: LINE_BREAK, style: Style.None, owner: { from, to } });
@@ -152,7 +152,7 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
       return false;
     case 'Comment':
       marks.opaque.push({ from, to });
-      if (rendered) {
+      if (inTable) {
         marks.hidden.push({ from, to, owner: { from, to } });
       }
       return false;
@@ -161,9 +161,11 @@ export function visitInline(node: NodeRef, doc: MarkdownDocument, marks: InlineM
   }
 }
 
-function hideFence(marks: InlineMarks, fence: Span, owner: Span, pad: 'start' | 'end') {
+function hideFence(marks: InlineMarks, fence: Span, owner: Span, pad: 'start' | 'end', inTable: boolean) {
   const { from, to } = fence;
-  if (pad === 'start') {
+  if (!inTable) {
+    marks.hidden.push({ from, to, owner, pad });
+  } else if (pad === 'start') {
     if (to - from > 1) {
       marks.hidden.push({ from, to: to - 1, owner });
     }

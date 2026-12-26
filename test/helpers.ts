@@ -1,6 +1,6 @@
 import { BadgeMatcher, type BadgeRules } from '../src/markdown/badges';
 import { MarkdownDocument } from '../src/markdown/parser';
-import type { Features, Paint, RenderInput } from '../src/render/paint';
+import type { Features, HeadingColors, Paint, RenderInput } from '../src/render/paint';
 import { render, type Rendering } from '../src/render/render';
 import { LayoutCache } from '../src/render/table';
 import type { FontMetrics } from '../src/text/metrics';
@@ -23,6 +23,12 @@ export const ALL: Features = {
   frontMatter: true,
 };
 
+export const HEADINGS: readonly HeadingColors[] = Array.from({ length: 6 }, () => ({
+  accent: '#0000ff',
+  background: undefined,
+  text: undefined,
+}));
+
 export function badges(rules: Partial<BadgeRules> = {}): BadgeMatcher {
   return new BadgeMatcher({ words: {}, patterns: {}, caseSensitive: true, ...rules });
 }
@@ -37,14 +43,13 @@ export function renderText(source: string, options: Partial<RenderInput> = {}): 
     lastLine: doc.lineCount - 1,
     selections: cursor === -1 ? [] : [{ from: cursor, to: cursor }],
     features: ALL,
-    revealLine: false,
+    headings: HEADINGS,
+    canFill: true,
     badges: badges(),
     badgeShape: 'soft',
     columns: 80,
     maxTableWidth: 0,
     wrap: WRAP,
-    spacers: undefined,
-    thinDelimiter: true,
     ...options,
   };
   return { ...render(input, new LayoutCache()), doc };
@@ -57,9 +62,4 @@ export function covered({ paints, doc }: Rendering & { doc: MarkdownDocument }, 
     .filter((p) => matches(p) && p.to > p.from)
     .sort((a, b) => a.from - b.from)
     .map((p) => doc.text.slice(p.from, p.to));
-}
-
-/** The text drawn on top of the editor, in reading order of the source. */
-export function drawn({ paints }: Rendering, type: string): string[] {
-  return paints.filter((p) => p.type === type).flatMap((p) => [p.before?.text, p.after?.text].filter((t): t is string => !!t));
 }

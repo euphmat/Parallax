@@ -2,11 +2,11 @@ import * as vscode from 'vscode';
 import { type EditorSettings, readEditorSettings, readSettings, SECTION, type Settings } from './config';
 import { DocumentStore } from './documents';
 import { CHECK_INTERVAL, type ColumnMemory, DecorationTypes, EditorView } from './editorView';
+import { LineFillers } from './fillers';
 import { addBadge } from './features/badgeCommand';
 import { LinkProvider } from './features/links';
 import { TOGGLE_TASK, toggleTask } from './features/tasks';
 import { groupWidths } from './layout';
-import { Spacers } from './spacers';
 
 const DEFAULT_COLUMNS = 72;
 /** Measuring closes the hover, so it has to wait after the mouse came to rest on something. */
@@ -20,7 +20,7 @@ class Controller implements vscode.Disposable {
   private readonly documents = new DocumentStore();
   private readonly types = new DecorationTypes();
   private readonly views = new Map<vscode.TextEditor, EditorView>();
-  private readonly spacers = new Spacers(() => this.flush());
+  private readonly fillers = new LineFillers(() => this.flush());
   /** The editor of a document that was active last. */
   private readonly leaders = new Map<vscode.TextDocument, vscode.TextEditor>();
   private readonly editorSettings = new Map<string, EditorSettings>();
@@ -73,15 +73,22 @@ class Controller implements vscode.Disposable {
         if (this.isSupported(e.document)) {
           this.documents.change(e);
           if (e.contentChanges.length > 0) {
-            this.spacers.forget(e.document);
+            this.fillers.edit(e);
           }
           this.updateAll((editor) => editor.document === e.document);
+        }
+      }),
+      this.fillers.onDidDeliver((document) => {
+        for (const [editor, view] of this.views) {
+          if (editor.document === document) {
+            view.release();
+          }
         }
       }),
       workspace.onDidOpenTextDocument(() => this.syncEditors()),
       workspace.onDidCloseTextDocument((d) => {
         this.documents.close(d);
-        this.spacers.forget(d);
+        this.fillers.forget(d);
         this.leaders.delete(d);
       }),
       workspace.onDidChangeConfiguration((e) => {
@@ -115,7 +122,7 @@ class Controller implements vscode.Disposable {
     clearInterval(this.checks);
     clearTimeout(this.timer);
     this.providers?.dispose();
-    this.spacers.dispose();
+    this.fillers.dispose();
     for (const view of this.views.values()) {
       view.dispose();
     }
@@ -165,7 +172,7 @@ class Controller implements vscode.Disposable {
       providers.push(vscode.languages.registerDocumentLinkProvider(selector, new LinkProvider(this.documents)));
     }
     if (enabled && features.tables) {
-      providers.push(vscode.languages.registerInlayHintsProvider(selector, this.spacers));
+      providers.push(vscode.languages.registerInlayHintsProvider(selector, this.fillers));
     }
     this.providers = vscode.Disposable.from(...providers);
   }
@@ -191,7 +198,7 @@ class Controller implements vscode.Disposable {
           editor,
           this.types,
           this.memory,
-          this.spacers,
+          this.fillers,
           () => this.update(editor),
           () => void this.shareWidth(editor, view),
         );
@@ -269,7 +276,7 @@ class Controller implements vscode.Disposable {
     }
   }
 
-  /** The editor that gets to decide on the height of table rows. */
+  /** The editor that gets to decide where the rows of tables are broken. */
   private leaderOf(document: vscode.TextDocument): vscode.TextEditor | undefined {
     const leader = this.leaders.get(document);
     return leader && this.views.has(leader) ? leader : [...this.views.keys()].find((e) => e.document === document);

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { BadgeMatcher } from './markdown/badges';
-import type { BadgeShape, Features } from './render/paint';
+import { BadgeMatcher, resolveColor } from './markdown/badges';
+import type { BadgeShape, Features, HeadingColors } from './render/paint';
 import { type FontMetrics, guessRatio } from './text/metrics';
 import type { WrapOptions, WrappingIndent } from './text/wrapping';
 
@@ -11,7 +11,7 @@ export interface Settings {
   readonly enabled: boolean;
   readonly languages: readonly string[];
   readonly features: Features;
-  readonly revealLine: boolean;
+  readonly headings: readonly HeadingColors[];
   readonly badges: BadgeMatcher;
   readonly badgeShape: BadgeShape;
   /** Upper limit for the width of tables, or 0. */
@@ -35,7 +35,11 @@ export function readSettings(): Settings {
       rules: feature('horizontalRules'),
       frontMatter: feature('frontMatter'),
     },
-    revealLine: config.get<string>('reveal') === 'line',
+    headings: headingColors(
+      strings(config.get('headings.colors')),
+      strings(config.get('headings.backgrounds')),
+      strings(config.get('headings.textColors')),
+    ),
     badges: new BadgeMatcher({
       words: strings(config.get('badges.words')),
       patterns: strings(config.get('badges.patterns')),
@@ -44,6 +48,19 @@ export function readSettings(): Settings {
     badgeShape: config.get<BadgeShape>('badges.style', 'soft'),
     maxTableWidth: Math.max(0, config.get('tables.maxWidth', 0)),
   };
+}
+
+function headingColors(
+  colors: Record<string, string>,
+  backgrounds: Record<string, string>,
+  textColors: Record<string, string>,
+): HeadingColors[] {
+  const read = (value: string | undefined) => (value?.trim() ? resolveColor(value) : undefined);
+  return ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((level) => ({
+    accent: read(colors[level]),
+    background: backgrounds[level]?.trim() === 'none' ? 'transparent' : read(backgrounds[level]),
+    text: read(textColors[level]),
+  }));
 }
 
 function strings(value: unknown): Record<string, string> {
@@ -65,8 +82,7 @@ export interface EditorSettings {
   readonly wordWrapColumn: number;
   /** Width of a cell in pixels. */
   readonly cellWidth: number;
-  readonly thinDelimiter: boolean;
-  /** Whether inlay hints are shown in full, which it takes to make table rows higher. */
+  /** Whether inlay hints are shown in full, which it takes to break the rows of tables. */
   readonly inlayHints: boolean;
   readonly smoothScrolling: boolean;
   readonly scrollBeyondLastLine: boolean;
@@ -84,20 +100,10 @@ export function readEditorSettings(document: vscode.TextDocument, tabSize: numbe
     wordWrap: config.get<EditorSettings['wordWrap']>('wordWrap', 'off'),
     wordWrapColumn: config.get('wordWrapColumn', 80),
     cellWidth: config.get('fontSize', 14) * metrics.ratio + metrics.letterSpacing,
-    thinDelimiter: hasDelimiterRule(config.get('tokenColorCustomizations')),
     inlayHints:
       config.get('inlayHints.maximumLength') === 0 &&
       ['on', 'onUnlessPressed'].includes(config.get('inlayHints.enabled', 'on')),
     smoothScrolling: config.get('smoothScrolling', false),
     scrollBeyondLastLine: config.get('scrollBeyondLastLine', true),
   };
-}
-
-/**
- * Line heights can only be set through token styles, which the extension contributes as defaults.
- * They are lost when the user's settings define `textMateRules` of their own.
- */
-function hasDelimiterRule(customizations: unknown): boolean {
-  const rules = (customizations as { textMateRules?: { scope?: unknown }[] } | undefined)?.textMateRules;
-  return Array.isArray(rules) && rules.some((r) => r?.scope === 'meta.table.delimiter.parallax');
 }

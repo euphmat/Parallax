@@ -18,8 +18,8 @@ class LazyLink extends vscode.DocumentLink {
 }
 
 /**
- * The built-in Markdown support puts links on the URL, which is hidden here. This adds links to
- * the visible text and makes check boxes clickable.
+ * The built-in Markdown support only puts links on URLs, which tables do not show. This adds links
+ * to the text and makes check boxes clickable.
  */
 export class LinkProvider implements vscode.DocumentLinkProvider {
   constructor(private readonly documents: DocumentStore) {}
@@ -50,11 +50,8 @@ export class LinkProvider implements vscode.DocumentLinkProvider {
         } else if (node.name === 'TaskMarker') {
           const line = doc.lineAt(node.from);
           const args = encodeURIComponent(JSON.stringify([line]));
-          const mark = node.node.parent?.parent?.getChild('ListMark');
-          const link = new vscode.DocumentLink(
-            rangeOf(mark?.from ?? node.from, node.to),
-            vscode.Uri.parse(`command:${TOGGLE_TASK}?${args}`),
-          );
+          const target = vscode.Uri.parse(`command:${TOGGLE_TASK}?${args}`);
+          const link = new vscode.DocumentLink(rangeOf(node.from, node.to), target);
           link.tooltip = vscode.l10n.t('Toggle task');
           links.push(link);
         }

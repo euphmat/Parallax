@@ -41,6 +41,12 @@ function canBreak(prevClass: CharClass, code: number, cls: CharClass): boolean {
   );
 }
 
+/** Whether the editor may start a new visual line between two characters. */
+export function editorBreaksBetween(before: string, after: string): boolean {
+  const code = after.charCodeAt(0);
+  return canBreak(classOf(before.charCodeAt(before.length - 1)), code, classOf(code));
+}
+
 export type WrappingIndent = 'none' | 'same' | 'indent' | 'deepIndent';
 
 export interface WrapOptions {
@@ -49,21 +55,42 @@ export interface WrapOptions {
   readonly wrappingIndent: WrappingIndent;
 }
 
+function fullWidthOf({ metrics }: WrapOptions): number {
+  return metrics.twoCells ? 2 : 1 / metrics.ratio;
+}
+
+/** The width of a character as the editor assumes it for wrapping. */
+function widthFunction(options: WrapOptions): (code: number, column: number) => number {
+  const { tabSize } = options;
+  const fullWidth = fullWidthOf(options);
+  return (code, column) => {
+    if (code === 9) {
+      return tabSize - (column % tabSize);
+    }
+    return isFullWidth(code) || code < 32 ? fullWidth : 1;
+  };
+}
+
+/** The columns a piece of text takes up as far as wrapping is concerned. */
+export function wrapWidth(text: string, options: WrapOptions): number {
+  const widthOf = widthFunction(options);
+  let column = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    // Both halves of a surrogate pair count.
+    column += isHighSurrogate(code) ? 1 : widthOf(code, column);
+  }
+  return column;
+}
+
 /** Offsets at which the editor starts a new visual line when wrapping at `columns`. */
 export function wrapOffsets(text: string, columns: number, options: WrapOptions): number[] {
   const length = text.length;
   if (!Number.isFinite(columns) || length <= 1) {
     return [];
   }
-  const { tabSize } = options;
-  const fullWidth = options.metrics.twoCells ? 2 : 1 / options.metrics.ratio;
-  const widthOf = (code: number, column: number): number => {
-    if (code === 9) {
-      return tabSize - (column % tabSize);
-    }
-    return isFullWidth(code) || code < 32 ? fullWidth : 1;
-  };
-  const continuation = columns - indentOf(text, columns, fullWidth, options);
+  const widthOf = widthFunction(options);
+  const continuation = columns - indentOf(text, columns, options);
 
   const offsets: number[] = [];
   let i = 1;
@@ -112,7 +139,8 @@ export function wrapOffsets(text: string, columns: number, options: WrapOptions)
   return offsets;
 }
 
-function indentOf(text: string, columns: number, fullWidth: number, options: WrapOptions): number {
+/** How far the editor indents all visual lines of a line but the first. */
+export function indentOf(text: string, columns: number, options: WrapOptions): number {
   if (options.wrappingIndent === 'none') {
     return 0;
   }
@@ -129,7 +157,7 @@ function indentOf(text: string, columns: number, fullWidth: number, options: Wra
   for (let i = 0; i < extra; i++) {
     indent += tabSize - (indent % tabSize);
   }
-  return indent + fullWidth > columns ? 0 : indent;
+  return indent + fullWidthOf(options) > columns ? 0 : indent;
 }
 
 function isHighSurrogate(code: number): boolean {

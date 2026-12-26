@@ -1,3 +1,4 @@
+import type { Filler } from '../text/filler';
 import type { FontMetrics } from '../text/metrics';
 import type { WrapOptions } from '../text/wrapping';
 import type { MarkdownDocument } from '../markdown/parser';
@@ -32,6 +33,14 @@ export interface Features {
   readonly frontMatter: boolean;
 }
 
+export interface HeadingColors {
+  /** Color of the bar, and of the background unless there is another one. */
+  readonly accent: string | undefined;
+  readonly background: string | undefined;
+  /** Color of the text if it is not up to the theme. */
+  readonly text: string | undefined;
+}
+
 export type BadgeShape = 'soft' | 'solid' | 'outline';
 
 export interface RenderInput {
@@ -42,8 +51,8 @@ export interface RenderInput {
   /** Selections as offsets; empty while the editor is not the active one. */
   readonly selections: readonly Span[];
   readonly features: Features;
-  /** Show the source of a whole line instead of only the element under the cursor. */
-  readonly revealLine: boolean;
+  /** Colors by level, starting with the first. */
+  readonly headings: readonly HeadingColors[];
   readonly badges: BadgeMatcher;
   readonly badgeShape: BadgeShape;
   /** Width of the text area in half-width cells. `Infinity` when lines do not wrap. */
@@ -51,20 +60,27 @@ export interface RenderInput {
   /** Upper limit for the width of tables, or 0 for the full width. */
   readonly maxTableWidth: number;
   readonly wrap: WrapOptions;
-  /**
-   * Blanks that make lines higher, see `spacerFor`. Either those already there, or `undefined` if
-   * the ones asked for in `Canvas.spacers` will be put in place.
-   */
-  readonly spacers: ReadonlyMap<number, string> | undefined;
-  /** Whether the `|---|` line is only a fraction of a line high, see `package.json`. */
-  readonly thinDelimiter: boolean;
+  /** Whether there is a way to break lines where it suits the tables. */
+  readonly canFill: boolean;
+  /** What is already in place because of another editor with the same document, which decides. */
+  readonly fixed?: FixedLines;
+}
+
+/** The width of an editor and what has been added to the lines of the document to suit it. */
+export interface FixedLines {
+  readonly columns: number;
+  readonly fillers: ReadonlyMap<number, readonly Filler[]>;
 }
 
 /** Collects decorations and answers questions about the cursor. */
 export class Canvas {
   readonly paints: Paint[] = [];
-  /** Blanks to put at the end of lines. */
-  readonly spacers = new Map<number, string>();
+  /** What to add to lines so that the editor breaks them where it should. */
+  readonly fillers = new Map<number, readonly Filler[]>();
+  /** Lines that start with a little space, one cell wide. */
+  readonly indented = new Set<number>();
+  /** Whether the width of the editor matters. */
+  hasTables = false;
   readonly doc: MarkdownDocument;
   readonly metrics: FontMetrics;
 
@@ -84,6 +100,12 @@ export class Canvas {
     this.paints.push({ type, from: this.doc.lineStart(line), to: this.doc.lineEnd(line) });
   }
 
+  /** Leaves a little room between the edge of a background and the text. */
+  indent(line: number) {
+    this.indented.add(line);
+    this.before('indent', this.doc.lineStart(line), { css: 'display:inline-block;width:1ch;' });
+  }
+
   before(type: StyleKey, at: number, pseudo: Pseudo) {
     this.paints.push({ type, from: at, to: at, before: pseudo });
   }
@@ -96,18 +118,12 @@ export class Canvas {
     return this.touches(this.doc.lineStart(line), this.doc.lineEnd(line));
   }
 
-  areLinesActive(first: number, last: number): boolean {
-    return this.touches(this.doc.lineStart(first), this.doc.lineEnd(last));
-  }
-
   touches(from: number, to: number): boolean {
     return this.input.selections.some((s) => s.from <= to && s.to >= from);
   }
 
-  /** Whether to show the source of an inline element. */
+  /** Whether to show the syntax of an element in a table. */
   isRevealed(owner: Span): boolean {
-    return this.input.revealLine
-      ? this.areLinesActive(this.doc.lineAt(owner.from), this.doc.lineAt(owner.to))
-      : this.touches(owner.from, owner.to);
+    return this.touches(owner.from, owner.to);
   }
 }

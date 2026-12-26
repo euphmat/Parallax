@@ -2,11 +2,11 @@ import * as vscode from 'vscode';
 import type { EditorSettings, Settings } from './config';
 import type { MarkdownDocument } from './markdown/parser';
 import type { Paint, Pseudo, RenderInput } from './render/paint';
-import { render, renderPlain } from './render/render';
+import { NOTHING, render } from './render/render';
 import { type StyleKey, styleOf } from './render/styles';
 import { LayoutCache } from './render/table';
-import type { Spacers } from './spacers';
-import { wrapOffsets } from './text/wrapping';
+import type { LineFillers } from './fillers';
+import { visualStarts } from './text/filler';
 import { ColumnEstimator, observationsFrom, observationsFromStep, type WrapObservation } from './viewport';
 
 /** Lines drawn beyond the visible ones at least, so that scrolling does not reveal bare source. */
@@ -60,9 +60,16 @@ export interface ColumnMemory {
   isMeasured(viewColumn: number): boolean;
 }
 
-/** The most lines to scroll back and forth when looking for a wrapped line. */
-const PROBE_LIMIT = 40;
+/** The most lines to scroll back and forth when looking for wrapped lines. */
+const PROBE_LIMIT = 60;
+/** How many wrapped lines to look for, the second one as long as they do not tell enough. */
+const PROBE_LINES = 3;
+const MORE_PROBE_LINES = 15;
 const PROBE_DELAY = 80;
+/** The time after which text that has been added to lines is certainly in effect. */
+const FILLER_DELAY = 500;
+/** How long decorations wait for the editor to ask for the fillers that belong to them. */
+const HOLD_LIMIT = 250;
 /** For how long after an action of the user the editor is assumed to have the focus. */
 const FOCUS_TIME = 300;
 /** Time between measurements that are made without any sign of a change. */
@@ -77,19 +84,24 @@ export class EditorView {
   private lastRange: vscode.Range | undefined;
   private lastVersion = -1;
   private lastMeasured = 0;
+  /** Whether there is a table nearby, the only thing for which the width matters. */
+  private hasTables = false;
   private lastInput = 0;
   /** Whether the focus has turned out to be elsewhere since then. */
   private unfocused = false;
   private probeTimer: NodeJS.Timeout | undefined;
   /** What has been observed so far while scrolling back and forth to measure the width. */
   private probe: { moved: boolean; readonly observations: WrapObservation[] } | undefined;
+  /** What is to be drawn together with the fillers that belong to it. */
+  private held: { readonly doc: MarkdownDocument; readonly paints: readonly Paint[] } | undefined;
+  private holdTimer: NodeJS.Timeout | undefined;
   private disposed = false;
 
   constructor(
     readonly editor: vscode.TextEditor,
     private readonly types: DecorationTypes,
     private readonly memory: ColumnMemory,
-    private readonly spacers: Spacers,
+    private readonly fillers: LineFillers,
     private readonly requestUpdate: () => void,
     private readonly onDidMeasure: () => void,
   ) {
@@ -97,7 +109,7 @@ export class EditorView {
   }
 
   /**
-   * Draws the document. Only one of its editors, the leader, gets to decide on the height of rows.
+   * Draws the document. Only one of its editors, the leader, gets to decide where rows are broken.
    * Returns whether it did.
    */
   update(doc: MarkdownDocument, settings: Settings, editorSettings: EditorSettings, plain: boolean, leads: boolean): boolean {
@@ -124,23 +136,47 @@ export class EditorView {
             }))
           : [],
       features: settings.features,
-      revealLine: settings.revealLine,
+      headings: settings.headings,
       badges: settings.badges,
       badgeShape: settings.badgeShape,
       columns,
       maxTableWidth: settings.maxTableWidth,
       wrap: editorSettings.wrap,
-      thinDelimiter: editorSettings.thinDelimiter,
-      spacers: leads && editorSettings.inlayHints ? undefined : this.spacers.get(editor.document),
+      canFill: editorSettings.inlayHints,
+      fixed: leads ? undefined : this.fillers.get(editor.document),
     };
     const cacheKey = JSON.stringify([editorSettings.wrap, settings.maxTableWidth]);
     if (cacheKey !== this.cacheKey) {
       this.cacheKey = cacheKey;
       this.cache.clear();
     }
-    const { paints, spacers } = plain || !settings.enabled ? renderPlain(input) : render(input, this.cache);
-    this.apply(doc, paints);
-    return leads && this.spacers.set(editor.document, firstLine, lastLine, spacers);
+    const { paints, fillers, hasTables } = plain || !settings.enabled ? NOTHING : render(input, this.cache);
+    this.hasTables = hasTables;
+    const change = leads ? this.fillers.set(editor.document, firstLine, lastLine, columns, fillers) : 'none';
+    if (this.held) {
+      this.held = { doc, paints };
+    } else if (change === 'replaced') {
+      // The editor needs a moment to break lines elsewhere. Until then the old look is the better one.
+      this.held = { doc, paints };
+      this.holdTimer = setTimeout(() => this.release(), HOLD_LIMIT);
+    } else {
+      this.apply(doc, paints);
+    }
+    if (change !== 'none' && isFlexible(editorSettings)) {
+      // Once they are in place, they show whether the width was right.
+      this.scheduleMeasuring(doc, editorSettings, [], FILLER_DELAY);
+    }
+    return change !== 'none';
+  }
+
+  /** Draws what has been waiting. */
+  release() {
+    clearTimeout(this.holdTimer);
+    if (this.held && !this.disposed) {
+      const { doc, paints } = this.held;
+      this.held = undefined;
+      this.apply(doc, paints);
+    }
   }
 
   /** To be called when the badges change, since they are part of the table layout. */
@@ -179,12 +215,11 @@ export class EditorView {
     this.lastRange = range;
     this.lastVersion = document.version;
     if (this.probe && lastRange) {
-      const spacers = this.spacers.get(document);
       this.probe.moved ||= !range.isEqual(lastRange);
-      this.probe.observations.push(...observationsFromStep(doc, lastRange, range, (line) => spacers.has(line)));
+      this.probe.observations.push(...observationsFromStep(doc, lastRange, range, this.fillersOf));
       return;
     }
-    const observations = ranges.flatMap((r) => observationsFrom(doc, r));
+    const observations = ranges.flatMap((r) => observationsFrom(doc, r, this.fillersOf));
     const plausible = this.estimator.accepts(observations, settings.wrap);
     if (plausible && observations.length > 0) {
       this.estimator.add(observations, settings.wrap);
@@ -196,6 +231,8 @@ export class EditorView {
       this.scheduleMeasuring(doc, settings, observations);
     }
   }
+
+  private readonly fillersOf = (line: number) => this.fillers.inUse(this.editor.document, line);
 
   /** To be called when the user does something in the editor. */
   noticeInput() {
@@ -220,9 +257,14 @@ export class EditorView {
     return range?.start.line === 0 && range.start.character === 0 && range.end.line >= doc.lineCount - 1;
   }
 
-  private scheduleMeasuring(doc: MarkdownDocument, settings: EditorSettings, known: readonly WrapObservation[]) {
+  private scheduleMeasuring(
+    doc: MarkdownDocument,
+    settings: EditorSettings,
+    known: readonly WrapObservation[],
+    delay = PROBE_DELAY,
+  ) {
     clearTimeout(this.probeTimer);
-    this.probeTimer = setTimeout(() => void this.measure(doc, settings, known), PROBE_DELAY);
+    this.probeTimer = setTimeout(() => void this.measure(doc, settings, known), delay);
   }
 
   /**
@@ -233,7 +275,7 @@ export class EditorView {
     const { editor, estimator } = this;
     const { version } = editor.document;
     const start = editor.visibleRanges[0]?.start;
-    if (this.disposed || this.probe || !start || vscode.window.activeTextEditor !== editor) {
+    if (this.disposed || this.probe || !this.hasTables || !start || vscode.window.activeTextEditor !== editor) {
       return;
     }
     this.lastMeasured = Date.now();
@@ -268,7 +310,7 @@ export class EditorView {
   /**
    * Whether the editor is the one that scrolls. Commands go to whatever has the focus, and the
    * inputs for chats and commit messages are editors as well. There is no way to ask, so this moves
-   * by two lines, enough to get past a large heading, and looks if anything happened. As long as the
+   * by two lines and looks if anything happened. As long as the
    * focus is elsewhere, this is not repeated, to leave the text over there in peace.
    */
   private async hasFocus(start: vscode.Position): Promise<boolean> {
@@ -304,14 +346,14 @@ export class EditorView {
 
   /** How far to scroll to get past the next long lines, or 0 if there are none nearby. */
   private probeSteps(doc: MarkdownDocument, { wrap }: EditorSettings, first: number, isComplete: boolean): number {
-    const spacers = this.spacers.get(this.editor.document);
     // Running into the end of the document is only an option if the way back leads to its start.
     const limit = isComplete ? PROBE_LIMIT : Math.min(PROBE_LIMIT, Math.floor((doc.lineCount - first) * 0.8) - 1);
+    const wanted = this.estimator.isCertain ? PROBE_LINES : MORE_PROBE_LINES;
     let steps = 0;
     let found = 0;
-    for (let line = first; line < doc.lineCount && steps < limit && found < 2; line++) {
+    for (let line = first; line < doc.lineCount && steps < limit && found < wanted; line++) {
       const text = doc.lineText(line);
-      steps += wrapOffsets(text + (spacers.get(line) ?? ''), this.estimator.columns, wrap).length + 1;
+      steps += visualStarts(text, this.fillersOf(line) ?? [], this.estimator.columns, wrap).length + 1;
       if (text.length > this.estimator.columns / 2) {
         found++;
       }
@@ -343,6 +385,7 @@ export class EditorView {
   dispose() {
     this.disposed = true;
     clearTimeout(this.probeTimer);
+    clearTimeout(this.holdTimer);
     this.clear();
   }
 
